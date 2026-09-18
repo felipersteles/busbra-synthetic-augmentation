@@ -1,0 +1,160 @@
+# =====================================================================
+# BUS-BRA pipeline configuration -- conditional DDPM + classification.
+#
+# Single source of truth. No path and no hyperparameter is written in the
+# code; busbra_synth/config.py turns this file into typed, frozen objects.
+# =====================================================================
+
+project:
+  root: "."                     # resolved relative to the directory holding this file
+  data_dir: "data"
+  results_dir: "results"
+  reports_dir: "reports"
+  output_dir: "output"
+  docs_dir: "docs"
+  runs_dir: "runs_v6"           # generator checkpoints and sampled synthetic pools
+
+data:
+  # The dataset lives outside the repository. Point this at a local copy of
+  # BUS-BRA containing Images/, Masks/, bus_data.csv and 5-fold-cv.csv.
+  data_root: "C:/Users/neils/BUSBRA_224x224"
+  images_dir: "Images"
+  masks_dir: "Masks"
+  meta_csv: "bus_data.csv"
+  fold_csv: "5-fold-cv.csv"     # fold 1 = 376 images (254 benign / 122 malignant) -> fixed test set
+  test_fold: 1
+  id_col: "ID"
+  label_col: "Pathology"
+  patient_col: "Case"
+  val_frac: 0.15                # fraction of the remaining PATIENTS held out for validation
+  split_seed: 42                # single partitioning seed -- fixes splits.json permanently
+  img_size: 224
+  # The test composition the manuscript quotes. Declared here rather than
+  # hardcoded, so the split builder and the consistency checks assert the same
+  # numbers. Set to null to skip the assertion (e.g. on a different fold).
+  expected_test_composition:
+    n_total: 376
+    n_benign: 254
+    n_malignant: 122
+
+generator:
+  # Three generators, so that conditioning itself can be ablated (Section 3.1).
+  variants:
+    ddpm_incondicional:
+      condition_mode: "none"
+    ddpm_classe:
+      condition_mode: "class"
+    ddpm_classe_mascara:
+      condition_mode: "class_mask"   # main generator; populates every synthetic pool
+  in_channels: 1
+  base_channels: 64
+  channel_mults: [1, 2, 2, 4]
+  timesteps: 1000
+  cfg_dropout: 0.1              # label dropout rate that enables classifier-free guidance
+  epochs: 400
+  batch_size: 8
+  lr: 2.0e-4
+  ema_decay: 0.9995
+  num_workers: 0
+
+sampling:
+  guidance_scale: 2.0
+  ddim_steps: 100
+  synth_boost: 1.5              # pool target = 1.5x the majority class of the real training split
+  mask_source_split: "train"    # masks are drawn from the TRAINING split only
+  mask_augmentation:
+    enabled_variants: [false, true]   # sample both ways and report the difference (Section 3.2.2)
+    elastic_alpha: 20.0
+    elastic_sigma: 4.0
+    rotation_deg: 10.0
+    scale_range: [0.95, 1.05]
+
+conditions:
+  # Canonical condition identifiers. Kept in Portuguese on purpose: the results
+  # already persisted under results/ are keyed by these strings, so renaming
+  # them would orphan every run of the study.
+  order:
+    - real
+    - oversample_classe
+    - oversample_n_pareado
+    - aug_classica
+    - real_sintetico_1.5x
+    - somente_sintetico
+    - sintetico_mascara_embaralhada
+    - sintetico_classe_embaralhada
+  full_grid_conditions: [real, oversample_classe, oversample_n_pareado, aug_classica, real_sintetico_1.5x]
+  reduced_grid_conditions: [somente_sintetico, sintetico_mascara_embaralhada, sintetico_classe_embaralhada]
+  reduced_grid_backbones: [efficientnet_b0, densenet121]
+  generator_for_conditions: "ddpm_classe_mascara"   # generator used to populate conditions 1-8
+
+classifier:
+  archs: [resnet18, resnet50, efficientnet_b0, densenet121]
+  img_size: 224
+  pretrained: true
+  batch_size: 32
+  lr: 1.0e-4
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]     # 10 seeds (Section 5.1)
+  # Optimisation-step control (Section 4.1). Under "fixed_steps", EVERY run in
+  # the study -- every condition, every sweep fraction -- takes the same number
+  # of gradient steps, computed once from baseline_epochs x N(condition "real").
+  # This is what makes frac=0% == real and frac=100% == real_sintetico_1.5x
+  # (Section 8.2) true by construction rather than merely numerically close.
+  step_control_mode: "fixed_steps"      # "fixed_steps" | "fixed_epochs"
+  baseline_epochs: 60                   # total_steps = baseline_epochs * ceil(N_real / batch_size)
+  early_stopping_patience: 15           # counted in validation evaluations (one per epoch-equivalent)
+  val_eval_every_steps: null            # null = auto: ceil(N_real / batch_size)
+
+quantity_sweep:
+  fractions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  arch: densenet121                       # the backbone quoted in Section 5.1
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # same seeds as the main conditions, so points are paired
+
+generator_eval:
+  eval_samples_per_class: 200     # synthetic images per class sampled for scoring only, never for training
+  feature_extractor: "inception_v3"
+  fid_reference_split: "train"           # reference set declared explicitly (Section 7.1)
+  kid_subset_size: 100
+  kid_n_subsets: 100
+  nn_embedding_space: "inception_v3"     # embedding space declared explicitly (Section 7.4)
+  precision_recall_k: 5                  # k for the Kynkaanniemi et al. estimator
+  memorization_holdout_frac: 0.5         # fraction of the test split used as the real->real hold-out
+
+stats:
+  primary_metric: "f1_mal"
+  primary_comparison: ["real_sintetico_1.5x", "real"]
+  primary_backbones: [resnet18, resnet50, efficientnet_b0, densenet121]
+  alpha: 0.05
+  bootstrap_n: 2000
+  bootstrap_seed: 12345
+
+figures:
+  figure_language: "en"          # all text inside figures in English
+  formats: ["pdf", "png"]
+  png_dpi: 600
+  single_col_in: 3.5
+  double_col_in: 7.16
+  min_font_pt: 8
+
+execution:
+  torch_seed: 0                  # global seed for the pipeline's setup phase; each classifier
+                                 # run is re-seeded with its own seed (Section 5.2)
+  cudnn_deterministic: true
+  device: "cuda"                 # falls back to "cpu" automatically when no GPU is visible
+
+smoke_test:
+  # Reduced settings that rehearse the whole pipeline in minutes before
+  # committing GPU time. Real dataset sizes are untouched (splits.json does not
+  # change) -- only what costs GPU shrinks: epochs, DDIM sampling steps,
+  # evaluation sample sizes and the number of seeds.
+  enabled: false
+  generator_epochs: 2
+  generator_timesteps: 100
+  ddim_steps: 8
+  classifier_baseline_epochs: 2
+  seeds: [0, 1]
+  archs: [densenet121]
+  eval_samples_per_class: 15
+  kid_subset_size: 10
+  kid_n_subsets: 5
+  precision_recall_k: 3
+  bootstrap_n: 20

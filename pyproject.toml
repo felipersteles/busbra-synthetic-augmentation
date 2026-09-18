@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "busbra-synthetic-augmentation"
+version = "1.0.0"
+description = "Conditional diffusion-based synthetic augmentation for breast ultrasound classification (BUS-BRA)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Felipe Teles" },
+    { name = "Neilson Pereira Ribeiro" },
+]
+keywords = [
+    "breast ultrasound",
+    "denoising diffusion probabilistic model",
+    "synthetic data augmentation",
+    "medical image classification",
+    "BUS-BRA",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+
+dependencies = [
+    "torch>=2.0",
+    "torchvision>=0.15",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "pyarrow>=12.0",
+    "pyyaml>=6.0",
+    "pillow>=9.5",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+notebook = ["jupyter>=1.0", "ipykernel>=6.25"]
+
+[project.scripts]
+busbra-synth = "busbra_synth.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["busbra_synth*"]

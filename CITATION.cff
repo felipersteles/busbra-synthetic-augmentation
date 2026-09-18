@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+title: "Conditional Diffusion-Based Synthetic Augmentation for Breast Ultrasound Lesion Classification"
+type: software
+authors:
+  - family-names: "Teles"
+    given-names: "Felipe"
+  - family-names: "Ribeiro"
+    given-names: "Neilson Pereira"
+version: 1.0.0
+date-released: 2026-09-18
+license: MIT
+repository-code: "https://github.com/felipersteles/busbra-synthetic-augmentation"
+preferred-citation:
+  type: article
+  title: "Conditional Diffusion-Based Synthetic Augmentation for Breast Ultrasound Lesion Classification"
+  authors:
+    - family-names: "Teles"
+      given-names: "Felipe"
+    - family-names: "Ribeiro"
+      given-names: "Neilson Pereira"
+  year: 2026
+  status: "submitted"
