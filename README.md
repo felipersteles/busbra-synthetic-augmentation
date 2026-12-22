@@ -1,238 +1,185 @@
 # Conditional Diffusion-Based Synthetic Augmentation for Breast Ultrasound Lesion Classification
 
-Code for the paper *"Conditional Diffusion-Based Synthetic Augmentation for
-Breast Ultrasound Lesion Classification"* — a study on conditional diffusion
-augmentation for benign/malignant lesion classification on the public,
-patient-split **BUS-BRA** dataset.
+**IEEE Latin America Transactions — Submission ID: 11240**
 
-The question is not whether synthetic images help, but *why*. The design
-separates the effect of **correct generator conditioning** from the effect of
-**simply training on more images** — which is what the N-matched and shuffled
-conditioning conditions exist to test.
+**Authors**
 
----
+Neilson Pereira Ribeiro, Celso Luiz Silva Soares Filho, Marcos Raffael Almeida Amorim,
+Felipe Rogerio Silva Teles, João Otávio Bandeira Diniz, Anselmo Cardoso de Paiva and
+Aristófanes Corrêa Silva are with the Applied Computing Center (NCA), Federal University
+of Maranhão (UFMA), Brazil. Neilson Pereira Ribeiro and João Otávio Bandeira Diniz are
+also with the Federal Institute of Maranhão (IFMA), Brazil.
 
-## Experimental design
-
-Eight training conditions, all evaluated on one fixed test partition
-(376 images = 254 benign + 122 malignant, patient-level split, fold 1):
-
-| # | Condition | What it isolates |
-|---|---|---|
-| 1 | `real` | baseline |
-| 2 | `oversample_classe` | class balance alone |
-| 3 | `oversample_n_pareado` | sample count alone (duplicates) |
-| 4 | `aug_classica` | classic geometric/photometric augmentation |
-| 5 | `real_sintetico_1.5x` | **the proposed method** |
-| 6 | `somente_sintetico` | synthetic images without any real ones |
-| 7 | `sintetico_mascara_embaralhada` | negative control: mask from the wrong class |
-| 8 | `sintetico_classe_embaralhada` | negative control: flipped class label |
-
-Two comparisons carry the argument:
-
-- **3 against 5.** Both are sized from the same `TrainingTargets` object, so
-  they hold an identical number of training images *by construction*, not by
-  coincidence. Condition 3 adds duplicates, which carry no new information;
-  condition 5 adds synthetic images. The difference between them is what the
-  synthetic images contributed.
-- **7 and 8 against 5.** Same generator, same image counts, same seeds — only
-  the conditioning is deliberately broken. If synthetic images helped merely by
-  adding plausible ultrasound texture, these would help just as much.
-
-Every condition runs under the **same fixed optimisation-step budget**, derived
-once from the baseline condition. Larger conditions therefore make fewer passes
-over their data rather than taking more gradient steps, so "more data" is never
-confounded with "more training".
-
-**310 runs in total:** the full grid (5 conditions × 4 backbones × 10 seeds),
-the quantity sweep (5 fractions × 10 seeds) and the ablations
-(3 conditions × 2 backbones × 10 seeds).
+Corresponding author: Neilson Pereira Ribeiro (neilson.ribeiro@discente.ufma.br)
 
 ---
 
-## Repository layout
+## Overview
 
-```
-busbra_synth/
-  config.py              typed, frozen view over config.yaml
-  paths.py               ProjectPaths (what is written), DatasetPaths (what is read)
-  enums.py               ConditionMode, LabelSource
-  targets.py             TrainingTargets — the arithmetic tying conditions 3 and 5
-  environment.py         SeedController, EnvironmentSnapshot, GpuBudgetEstimator
-  augmentation.py        ClassicAugmenter (a baseline), MaskAugmenter (a generator input)
-  pipeline.py            PipelineStage hierarchy + TrainingPipeline
-  runner.py              RunExecutor: one (condition, backbone, seed) run
-  persistence.py         RunId, ResultStore
-  validation.py          ConsistencyCheck hierarchy — the automatic result audits
-  cli.py                 python -m busbra_synth
+This repository contains everything needed to reproduce the results of the paper:
 
-  data/
-    metadata.py          MetadataTable
-    splits.py            SplitBuilder, SplitRepository, LeakageAuditor
-    datasets.py          BUSDataset, SyntheticImageDataset, ReplicatedRealDataset
-  diffusion/
-    unet.py              UNet, UNetFactory
-    process.py           GaussianDiffusion, DDIMSampler
-    ema.py               ExponentialMovingAverage
-    trainer.py           GeneratorTrainer, checkpoint compatibility
-  synthesis/
-    maskpool.py          MaskPool — masks from the training split only
-    sampler.py           PoolSampler, EvaluationSampler
-    pools.py             MainPoolBuilder, AblationPoolBuilder, PoolManifest
-  evaluation/
-    features.py          InceptionFeatureExtractor — one declared embedding space
-    distribution.py      FID, unbiased KID
-    manifold.py          precision/recall, nearest-neighbour distance
-    memorization.py      MemorizationAudit
-    generator.py         GeneratorEvaluator
-  training/
-    conditions.py        one ConditionBuilder subclass per experimental condition
-    backbones.py         BackboneFactory
-    budget.py            StepBudget — the fixed-step contract
-    metrics.py           BinaryClassificationMetrics
-    trainer.py           ClassifierTrainer
+1. **Training pipeline** (`busbra_synth/`): trains the class- and mask-conditioned
+   DDPM, samples the synthetic pools, evaluates the generators and trains the
+   classifiers under the eight training conditions (310 runs).
+2. **Analysis script** (`reproduce_paper_analyses.py`): recomputes, from the
+   saved per-run results and the images, every statistical and generator
+   analysis reported in the paper: paired t-tests with Holm-Bonferroni
+   correction, patient-level bootstrap, SSIM/RMSE memorization checks,
+   lesion-contrast assessment and FID-versus-sample-size analyses.
+3. **Per-run results** (`results/`): the metrics and per-image predictions of
+   all 310 runs, from which every table and statistical test can be recomputed
+   without retraining.
 
-notebooks/training_pipeline.ipynb   the training driver, one stage per cell
-config.yaml                         every hyperparameter and path
-docs/design_decisions.md            the choices the experimental design did not fix
-```
+## Dataset
 
-**A note on naming.** Condition identifiers (`aug_classica`,
-`real_sintetico_1.5x`, …) are kept in Portuguese because the persisted result
-files under `results/` are keyed by them; renaming them would orphan every run
-of the study. Everything else — code, comments, generated reports — is English.
-
----
+The experiments use the public **BUS-BRA** dataset (1,875 images, 1,064 patients),
+available at <https://doi.org/10.5281/zenodo.8231412> (article:
+<https://doi.org/10.1002/mp.16812>). Fold 1 of the official patient-level
+partition is the fixed test set (376 images: 254 benign, 122 malignant).
+All images and masks are resized to 224 × 224 pixels.
 
 ## Installation
 
 ```bash
-pip install -e .
+git clone https://github.com/felipersteles/busbra-synthetic-augmentation
+cd busbra-synthetic-augmentation
+pip install -r requirements.txt
+pip install scikit-image pyarrow   # used by reproduce_paper_analyses.py
 ```
 
-Install `torch` matching your CUDA version first; see
-<https://pytorch.org/get-started/locally/>.
+## Reproducing the results
 
-The dataset is not in this repository. Point `config.yaml: data.data_root` at a
-local copy of BUS-BRA containing `Images/`, `Masks/`, `bus_data.csv` and
-`5-fold-cv.csv`.
-
----
-
-## Running
-
-### Rehearse first
-
-Set `smoke_test.enabled: true` in `config.yaml` and run the whole pipeline. It
-exercises every code path in minutes — two epochs, two seeds, one backbone — at
-the real dataset sizes. Far cheaper than discovering a problem twenty hours into
-the grid.
-
-### From Python
-
-```python
-from busbra_synth import TrainingPipeline
-
-pipeline = TrainingPipeline()
-pipeline.run_all()
-```
-
-### Stage by stage
-
-```python
-pipeline.run("data")        # setup -> data
-pipeline.run("pools")       # ... -> generators -> pools
-pipeline.run("full_grid")   # ... -> budget -> full_grid
-```
-
-Stages declare their prerequisites, so requesting one runs whatever it needs
-first. Because every expensive stage resumes from disk, a fresh kernel can jump
-straight to the stage you care about.
-
-### From the command line
+### 1. Training (generators, synthetic pools and classifiers)
 
 ```bash
-python -m busbra_synth --list
-python -m busbra_synth --stage full_grid
-python -m busbra_synth --all
+python -m busbra_synth --config config.yaml
 ```
 
-### The eleven stages
+The settings of every experiment are in `config.yaml`. Results are written to
+`results/` (see below). The notebook `notebooks/training_pipeline.ipynb` runs
+the same pipeline step by step.
 
-| Stage | What it does |
-|---|---|
-| `setup` | directory layout, global seeding, environment snapshot |
-| `data` | patient-level split, fixed test partition, leakage audit |
-| `budget` | the fixed optimisation-step budget, plus a GPU-hour estimate |
-| `generators` | the three DDPM conditioning variants |
-| `generator_eval_aux` | FID / KID / precision-recall / memorisation, auxiliary generators |
-| `pools` | the four synthetic pools, with provenance manifests |
-| `generator_eval_main` | the same metrics on the pool the classifiers train on |
-| `full_grid` | conditions 1–5 × 4 backbones × 10 seeds |
-| `quantity_sweep` | 5 synthetic fractions × 10 seeds |
-| `ablations` | conditions 6–8 × 2 backbones × 10 seeds |
-| `checks` | the automatic consistency audits |
+### 2. Statistical analyses (no retraining needed)
 
-Every run already present in `results/predictions/` and `results/metadata/` is
-skipped, so an interrupted study resumes exactly where it stopped.
+```bash
+python reproduce_paper_analyses.py stats     --results results   # Tables IV, V, VI
+python reproduce_paper_analyses.py bootstrap --results results   # Table IV (bootstrap), Fig. 7
+python reproduce_paper_analyses.py gains     --results results   # Table VII
+python reproduce_paper_analyses.py errors    --results results   # Fig. 9 (persistent errors)
+```
 
-**The pipeline produces no figure and no table.** It writes artifacts to
-`results/`; turning those into the manuscript is a separate step that needs no
-GPU and retrains nothing.
+### 3. Generator analyses (need the images)
 
----
+```bash
+python reproduce_paper_analyses.py generators --manifest data/manifest.csv # Table II
+python reproduce_paper_analyses.py pixel    --manifest data/manifest.csv   # Fig. 5a
+python reproduce_paper_analyses.py contrast --manifest data/manifest.csv   # Fig. 5b
+python reproduce_paper_analyses.py fidn     --manifest data/manifest.csv   # Fig. 4, Table II
+```
 
-## Reproducibility
+or everything at once:
 
-- `data/splits.json` is fixed by `data.split_seed`; classifier seeds are `0..9`.
-- `torch`, `numpy` and `random` are seeded per run, with `cudnn.deterministic`.
-- The seed drives weight initialisation, data order *and* augmentation together,
-  so a paired comparison across conditions at the same seed is a genuine pairing.
-- `results/environment.json` records the Python, torch, CUDA, GPU and commit that
-  produced the results — and each run's metadata carries its own copy, so a
-  single run stays traceable even if the global file is later overwritten.
-- Per-image test predictions are persisted as Parquet, so paired tests, bootstrap
-  and error analysis can be redone without retraining.
+```bash
+python reproduce_paper_analyses.py all --results results --manifest data/manifest.csv
+```
 
-### The consistency checks
+All outputs are written to `analysis_outputs/`.
 
-`busbra_synth/validation.py` verifies the claimed invariants against what was
-actually persisted, and fails loudly rather than reporting a number it cannot
-support:
+### Where each result of the paper comes from
 
-- `F1IdentityCheck` — `F1 = 2PR/(P+R)` within every individual run.
-- `QuantitySweepEndpointsCheck` — fraction 0 reproduces `real`, fraction 1
-  reproduces `real_sintetico_1.5x`.
-- `MatchedSampleSizeCheck` — conditions 3 and 5 hold the same N.
-- `TestCompositionCheck` — every run was scored on the same fixed test partition.
-- `PatientLeakageCheck` — no patient in two partitions.
-- `MetricRangeCheck` — metrics in [0, 1], NaN accounted for.
+| Paper | Command | Output file |
+|---|---|---|
+| Table II (FID, KID, precision/recall per generator, matched N, per class, real-vs-real floor) | `generators` | `generator_table.csv` |
+| Fig. 4 (FID versus N) | `fidn` | `fid_vs_n.png` |
+| Table III (classification results) | — | `results/index.csv` |
+| Table IV (paired t-tests, Holm-Bonferroni, bootstrap) | `stats`, `bootstrap` | `paired_tests_holm.csv`, `patient_bootstrap.csv` |
+| Table V (negative-control ablation, Holm) | `stats` | `paired_tests_holm.csv` (family `tableV_f1`) |
+| Table VI (quantity sweep, linear trend) | `stats` | `paired_tests_holm.csv`, `tableVI_linear_trend.csv` |
+| Table VII (gain by architecture) | `gains` | `gain_by_architecture.csv` |
+| Fig. 5a (SSIM / RMSE memorization check) | `pixel` | `pixel_memorization.csv`, `pixel_memorization_summary.csv` |
+| Fig. 5b (lesion-contrast / lesion omission) | `contrast` | `lesion_contrast.csv` |
+| Fig. 6 (nearest-neighbour distance, embedding space) | training pipeline | `results/generator/` |
+| Fig. 7 (patient-level bootstrap) | `bootstrap` | `patient_bootstrap.csv` |
+| Fig. 9 (persistent false negatives) | `errors` | `persistent_errors.csv` |
 
-Report written to `reports/consistency_report.md`.
+## Description of the files
 
----
+```
+busbra-synthetic-augmentation/
+├── README.md                       this file
+├── LICENSE                         license of the code
+├── CITATION.cff                    how to cite this work
+├── requirements.txt / pyproject.toml   Python dependencies
+├── config.yaml                     all experimental settings (paths, generator,
+│                                   pools, conditions, seeds, step budget)
+├── reproduce_paper_analyses.py     statistical and generator analyses of the paper
+├── docs/
+│   └── design_decisions.md         rationale of the main design choices
+├── notebooks/
+│   └── training_pipeline.ipynb     step-by-step version of the pipeline
+├── busbra_synth/                   training pipeline (Python package)
+│   ├── __main__.py, cli.py         command-line entry point
+│   ├── config.py                   typed view of config.yaml
+│   ├── paths.py                    input and output paths
+│   ├── enums.py                    conditioning modes and label sources
+│   ├── environment.py              records library versions and hardware
+│   ├── targets.py                  image counts that tie the N-matched and
+│   │                               synthetic conditions together
+│   ├── augmentation.py             classic augmentation (condition 4)
+│   ├── pipeline.py, runner.py      orchestration of the 310 runs
+│   ├── persistence.py              writes results/index.csv, predictions and metadata
+│   ├── validation.py               consistency checks of the inputs and outputs
+│   ├── data/
+│   │   ├── datasets.py             image/mask loading (224 × 224, [-1, 1])
+│   │   ├── metadata.py             BUS-BRA metadata (patients, classes, folds)
+│   │   └── splits.py               patient-level train/validation/test split
+│   ├── diffusion/
+│   │   ├── unet.py                 conditional U-Net (class label + mask channel)
+│   │   ├── process.py              DDPM forward/reverse process, DDIM sampling,
+│   │   │                           classifier-free guidance
+│   │   ├── trainer.py              generator training (training split only)
+│   │   └── ema.py                  exponential moving average of the weights
+│   ├── synthesis/
+│   │   ├── maskpool.py             masks drawn from the training split
+│   │   ├── pools.py                main pool and negative-control pools
+│   │   └── sampler.py              sampling of the synthetic images
+│   ├── training/                   classifiers (4 backbones), fixed step budget,
+│   │                               early stopping on the validation split
+│   └── evaluation/
+│       ├── features.py             InceptionV3 embedding (2048-d)
+│       ├── distribution.py         FID and unbiased KID
+│       ├── manifold.py             precision/recall and nearest-neighbour distances
+│       ├── memorization.py         embedding-space memorization audit
+│       └── generator.py            generator evaluation and reference sets
+├── results/                        per-run results of the 310 runs
+│   ├── index.csv                   one row per run: run_id, condition, arch,
+│   │                               seed, fraction, f1_mal, auc, ...
+│   ├── predictions/<run_id>.parquet per-image predictions: image_id, patient,
+│   │                               y_true, y_pred, y_prob
+│   ├── metadata/<run_id>.json      configuration and checkpoint of each run
+│   └── generator/                  generator metrics (FID, KID, precision/recall)
+└── data/
+    └── manifest.csv                image list for the generator analyses:
+                                    path, mask_path, label (0 benign, 1 malignant),
+                                    split (train | holdout | synthetic) and, for
+                                    synthetic images, generator
+                                    (unconditional | class | class_mask)
+```
 
-## Weights and synthetic pools
+### Training conditions
 
-Generator checkpoints and the sampled pools (several hundred MB) are excluded
-from the repository; the pipeline regenerates them from `config.yaml`.
+| # | Identifier in `index.csv` | Condition |
+|---|---|---|
+| 1 | `real` | real images only (baseline) |
+| 2 | `oversample_classe` | class oversampling |
+| 3 | `oversample_n_pareado` | oversampling to the same number of images as condition 5 |
+| 4 | `aug_classica` | classic augmentation |
+| 5 | `real_sintetico_1.5x` | real + synthetic (proposed) |
+| 6 | `somente_sintetico` | synthetic images only |
+| 7 | `sintetico_mascara_embaralhada` | negative control: shuffled mask |
+| 8 | `sintetico_classe_embaralhada` | negative control: inverted label |
+| — | `quantity_sweep` | proportion of the synthetic pool (DenseNet-121) |
 
 ## Citation
 
-If you use this code, please cite the paper:
-
-```bibtex
-@article{teles-ribeiro-busbra-synth,
-  title   = {Conditional Diffusion-Based Synthetic Augmentation for Breast Ultrasound Lesion Classification},
-  author  = {Teles, Felipe and Ribeiro, Neilson Pereira},
-  year    = {2026}
-}
-```
-
-(Full venue and BibTeX key to be updated once the paper is accepted.) Citation
-metadata is also machine-readable in [`CITATION.cff`](CITATION.cff) — GitHub
-surfaces it as a "Cite this repository" button once the repo is pushed.
-
-## License
-
-MIT. See `LICENSE`.
+If you use this code, please cite the paper (see `CITATION.cff`).
