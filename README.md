@@ -30,6 +30,40 @@ This repository contains everything needed to reproduce the results of the paper
    all 310 runs, from which every table and statistical test can be recomputed
    without retraining.
 
+## Included Scripts
+
+This repository contains all scripts required to reproduce the numerical and
+statistical results presented in the article.
+
+| Script | Related Table(s) / Figure(s) | Description |
+|--------|------------------------------|-------------|
+| `busbra_synth/` (`python -m busbra_synth --all`) | Tables II, III; Fig. 6 | Trains the conditional DDPM (unconditional, class and class + mask), samples the main and negative-control synthetic pools, evaluates the generators and trains the four classifiers under the eight training conditions (310 runs). Writes `results/`. |
+| `notebooks/training_pipeline.ipynb` | Tables II, III; Fig. 6 | Step-by-step version of the same pipeline; a run started in the notebook can be continued from the command line and vice versa. |
+| `reproduce_paper_analyses.py stats` | Tables IV, V, VI | Paired t-tests over seeds (with Wilcoxon, 95% CI and Cohen's d_z), Holm-Bonferroni correction and linear trend of the quantity sweep. |
+| `reproduce_paper_analyses.py bootstrap` | Table IV, Fig. 7 | Patient-level paired bootstrap of the seed-averaged difference between conditions. |
+| `reproduce_paper_analyses.py gains` | Table VII | Gain of real + synthetic over real-only data, by architecture. |
+| `reproduce_paper_analyses.py errors` | Fig. 9 | Test images misclassified by every seed of a condition (persistent false negatives). |
+| `reproduce_paper_analyses.py generators` | Table II | FID, KID and precision/recall of each generator at matched N, per class, and real-vs-real floor. |
+| `reproduce_paper_analyses.py fidn` | Fig. 4, Table II | FID/KID versus sample size N. |
+| `reproduce_paper_analyses.py pixel` | Fig. 5a | Maximum SSIM and minimum RMSE of each synthetic image to all training images (pixel-space memorization check). |
+| `reproduce_paper_analyses.py contrast` | Fig. 5b | Lesion-contrast assessment over the whole synthetic pool (lesion omission). |
+
+### Required files
+
+- `config.yaml`: all experimental settings used by `busbra_synth/` and the notebook.
+- The BUS-BRA images and masks (see [Dataset](#dataset)): required by the training
+  pipeline and by the `generators`, `fidn`, `pixel` and `contrast` analyses.
+- `results/`: required by the `stats`, `bootstrap`, `gains` and `errors` analyses
+  (produced by the training pipeline; no images or GPU needed).
+- `data/manifest.csv`: image list required by the generator analyses.
+
+### Requirements
+
+- Python 3.10 or later with the packages in `requirements.txt`, plus `scikit-image` and
+  `pyarrow` for `reproduce_paper_analyses.py`.
+- A CUDA GPU for training and for the `generators` and `fidn` analyses
+  (`--device cpu` also works, but is slow).
+
 ## Dataset
 
 The experiments use the public **BUS-BRA** dataset (1,875 images, 1,064 patients),
