@@ -26,9 +26,50 @@ This repository contains everything needed to reproduce the results of the paper
    analysis reported in the paper: paired t-tests with Holm-Bonferroni
    correction, patient-level bootstrap, SSIM/RMSE memorization checks,
    lesion-contrast assessment and FID-versus-sample-size analyses.
-3. **Per-run results** (`results/`): the metrics and per-image predictions of
-   all 310 runs, from which every table and statistical test can be recomputed
-   without retraining.
+3. **Per-run results** (`results/`, written by the training pipeline): the
+   metrics and per-image predictions of all 310 runs, from which every table
+   and statistical test can be recomputed without retraining. This folder is
+   not versioned in the repository; it is created when the pipeline runs.
+
+## Included Scripts
+
+This repository contains all scripts required to reproduce the numerical and
+statistical results presented in the article.
+
+| Script | Related Table(s) / Figure(s) | Description |
+|--------|------------------------------|-------------|
+| `busbra_synth/` (`python -m busbra_synth --all`) | Tables II, III; Fig. 6 | Trains the conditional DDPM (unconditional, class and class + mask), samples the main and negative-control synthetic pools, evaluates the generators and trains the four classifiers under the eight training conditions (310 runs). Writes `results/`. |
+| `notebooks/training_pipeline.ipynb` | Tables II, III; Fig. 6 | Step-by-step version of the same pipeline; a run started in the notebook can be continued from the command line and vice versa. |
+| `reproduce_paper_analyses.py stats` | Tables IV, V, VI | Paired t-tests over seeds (with Wilcoxon, 95% CI and Cohen's d_z), Holm-Bonferroni correction and linear trend of the quantity sweep. |
+| `reproduce_paper_analyses.py bootstrap` | Table IV, Fig. 7 | Patient-level paired bootstrap of the seed-averaged difference between conditions. |
+| `reproduce_paper_analyses.py gains` | Table VII | Gain of real + synthetic over real-only data, by architecture. |
+| `reproduce_paper_analyses.py errors` | Fig. 9 | Test images misclassified by every seed of a condition (persistent false negatives). |
+| `reproduce_paper_analyses.py generators` | Table II | FID, KID and precision/recall of each generator at matched N, per class, and real-vs-real floor. |
+| `reproduce_paper_analyses.py fidn` | Fig. 4, Table II | FID/KID versus sample size N. |
+| `reproduce_paper_analyses.py pixel` | Fig. 5a | Maximum SSIM and minimum RMSE of each synthetic image to all training images (pixel-space memorization check). |
+| `reproduce_paper_analyses.py contrast` | Fig. 5b | Lesion-contrast assessment over the whole synthetic pool (lesion omission). |
+
+### Required files
+
+- `config.yaml`: all experimental settings used by `busbra_synth/` and the notebook.
+- The BUS-BRA images and masks (see [Dataset](#dataset)): required by the training
+  pipeline and by the `generators`, `fidn`, `pixel` and `contrast` analyses.
+- `results/`: required by the `stats`, `bootstrap`, `gains` and `errors` analyses
+  (produced by the training pipeline; no images or GPU needed).
+- `data/manifest.csv`: image list required by the generator analyses. It is not
+  included in the repository and must be written by the user, with one row per
+  image and the columns `path`, `mask_path`, `label` (0 benign, 1 malignant),
+  `split` (`train` | `holdout` | `synthetic`) and, optionally for synthetic
+  images, `generator` (`unconditional` | `class` | `class_mask`; defaults to
+  `class_mask`).
+
+### Requirements
+
+- Python 3.10 or later with the packages in `requirements.txt`, plus `scikit-image` and
+  `matplotlib` for `reproduce_paper_analyses.py` (without `matplotlib`, `fidn`
+  writes the CSV files but not `fid_vs_n.png`).
+- A CUDA GPU for training and for the `generators` and `fidn` analyses
+  (`--device cpu` also works, but is slow).
 
 ## Included Scripts
 
@@ -72,13 +113,17 @@ available at <https://doi.org/10.5281/zenodo.8231412> (article:
 partition is the fixed test set (376 images: 254 benign, 122 malignant).
 All images and masks are resized to 224 × 224 pixels.
 
+The dataset is not included in the repository. Download it and set
+`data.data_root` in `config.yaml` to the local folder containing `Images/`,
+`Masks/`, `bus_data.csv` and `5-fold-cv.csv`.
+
 ## Installation
 
 ```bash
 git clone https://github.com/felipersteles/busbra-synthetic-augmentation
 cd busbra-synthetic-augmentation
 pip install -r requirements.txt
-pip install scikit-image pyarrow   # used by reproduce_paper_analyses.py
+pip install scikit-image matplotlib   # used by reproduce_paper_analyses.py
 ```
 
 ## Reproducing the results
@@ -86,12 +131,14 @@ pip install scikit-image pyarrow   # used by reproduce_paper_analyses.py
 ### 1. Training (generators, synthetic pools and classifiers)
 
 ```bash
-python -m busbra_synth --config config.yaml
+python -m busbra_synth --all --config config.yaml
 ```
 
 The settings of every experiment are in `config.yaml`. Results are written to
 `results/` (see below). The notebook `notebooks/training_pipeline.ipynb` runs
-the same pipeline step by step.
+the same pipeline step by step. `python -m busbra_synth --list` lists the
+stages, and `--stage NAME` runs a single stage (its prerequisites run
+automatically).
 
 ### 2. Statistical analyses (no retraining needed)
 
@@ -124,7 +171,7 @@ All outputs are written to `analysis_outputs/`.
 | Paper | Command | Output file |
 |---|---|---|
 | Table II (FID, KID, precision/recall per generator, matched N, per class, real-vs-real floor) | `generators` | `generator_table.csv` |
-| Fig. 4 (FID versus N) | `fidn` | `fid_vs_n.png` |
+| Fig. 4 (FID versus N) | `fidn` | `fid_vs_n.png`, `fid_vs_n.csv`, `kid_full_pool.csv` |
 | Table III (classification results) | — | `results/index.csv` |
 | Table IV (paired t-tests, Holm-Bonferroni, bootstrap) | `stats`, `bootstrap` | `paired_tests_holm.csv`, `patient_bootstrap.csv` |
 | Table V (negative-control ablation, Holm) | `stats` | `paired_tests_holm.csv` (family `tableV_f1`) |
@@ -186,6 +233,7 @@ busbra-synthetic-augmentation/
 │       ├── memorization.py         embedding-space memorization audit
 │       └── generator.py            generator evaluation and reference sets
 ├── results/                        per-run results of the 310 runs
+│                                   (written by the pipeline, not versioned)
 │   ├── index.csv                   one row per run: run_id, condition, arch,
 │   │                               seed, fraction, f1_mal, auc, ...
 │   ├── predictions/<run_id>.parquet per-image predictions: image_id, patient,
@@ -193,7 +241,8 @@ busbra-synthetic-augmentation/
 │   ├── metadata/<run_id>.json      configuration and checkpoint of each run
 │   └── generator/                  generator metrics (FID, KID, precision/recall)
 └── data/
-    └── manifest.csv                image list for the generator analyses:
+    └── manifest.csv                image list for the generator analyses
+                                    (written by the user, not versioned):
                                     path, mask_path, label (0 benign, 1 malignant),
                                     split (train | holdout | synthetic) and, for
                                     synthetic images, generator
